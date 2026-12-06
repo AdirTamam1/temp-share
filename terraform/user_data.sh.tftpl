@@ -1,0 +1,28 @@
+#!/bin/bash
+set -euo pipefail
+
+dnf update -y
+dnf install -y docker
+systemctl enable --now docker
+usermod -aG docker ec2-user
+
+mkdir -p /opt/ephemeral-share
+cat <<'EOF' > /opt/ephemeral-share/.env
+ENVIRONMENT=production
+DATABASE_URL=${database_url}
+CREATE_RATE_LIMIT=20
+REVEAL_RATE_LIMIT=30
+RATE_LIMIT_WINDOW_SECONDS=60
+CLEANUP_INTERVAL_SECONDS=60
+TRUST_PROXY_HEADERS=false
+EOF
+chmod 600 /opt/ephemeral-share/.env
+
+docker pull "${container_image}"
+docker rm -f ephemeral-share || true
+docker run -d \
+  --name ephemeral-share \
+  --restart unless-stopped \
+  --env-file /opt/ephemeral-share/.env \
+  -p 80:8000 \
+  "${container_image}"
