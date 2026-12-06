@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ephemeral Secure Share — Zero-Knowledge Self-Destructing Notes</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            surface: '#0b0f19',
+            card: '#111827',
+            borderSubtle: '#1f2937'
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="min-h-screen bg-surface text-slate-100 antialiased selection:bg-indigo-500/30">
+  <div class="mx-auto flex min-h-screen max-w-2xl flex-col px-4 py-8 sm:px-6">
+    <!-- Header -->
+    <header class="mb-8 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/15 ring-1 ring-indigo-500/30">
+          <svg class="h-5 w-5 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg font-semibold tracking-tight text-white">Ephemeral Secure Share</h1>
+          <p class="text-xs text-slate-400">Zero-knowledge AES-256-GCM · Self-destructing cross-device clipboard</p>
+        </div>
+      </div>
+      <span class="hidden rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300 sm:inline-flex">
+        End-to-End Encrypted
+      </span>
+    </header>
+
+    <!-- Secure Context Warning (for raw HTTP IP testing) -->
+    <div id="cryptoWarning" class="mb-6 hidden rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200">
+      <p class="font-medium">Web Crypto API requires HTTPS or localhost</p>
+      <p class="mt-1 text-xs text-amber-300/90">
+        Your browser disables <code>crypto.subtle</code> on plain HTTP IP addresses. Open this app over <strong>HTTPS</strong> or <strong>http://localhost</strong> to enable client-side encryption.
+      </p>
+    </div>
+
+    <!-- Main Card -->
+    <main class="rounded-2xl border border-borderSubtle bg-card/90 p-5 shadow-2xl shadow-black/40 sm:p-6">
+      <!-- Tabs -->
+      <div class="mb-6 grid grid-cols-2 rounded-xl bg-slate-900/90 p-1 ring-1 ring-slate-800">
+        <button id="tabSend" type="button" class="rounded-lg py-2.5 text-sm font-medium transition">
+          Send Note / Link
+        </button>
+        <button id="tabReceive" type="button" class="rounded-lg py-2.5 text-sm font-medium transition">
+          Receive
+        </button>
+      </div>
+
+      <!-- SEND VIEW -->
+      <section id="sendSection" class="space-y-5">
+        <form id="sendForm" class="space-y-5">
+          <div>
+            <div class="mb-1.5 flex items-center justify-between">
+              <label for="secretInput" class="text-sm font-medium text-slate-200">
+                Text, token, or URL
+              </label>
+              <span id="charCounter" class="text-xs text-slate-400">0 / 32,000 chars</span>
+            </div>
+            <textarea
+              id="secretInput"
+              rows="5"
+              maxlength="32000"
+              required
+              placeholder="Paste a link, snippet, or note to move across devices..."
+              class="w-full rounded-xl border border-slate-700/80 bg-slate-950/70 px-3.5 py-3 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+            ></textarea>
+          </div>
+
+          <!-- Expiry Rules -->
+          <div class="space-y-2">
+            <span class="block text-sm font-medium text-slate-200">Self-destruct rule</span>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 transition hover:border-indigo-500/50">
+                <input type="radio" name="rule" value="burn" checked class="mt-1 accent-indigo-500" />
+                <div>
+                  <div class="text-sm font-medium text-white">Burn after reading</div>
+                  <div class="text-xs text-slate-400">Deletes immediately on first reveal (max 15m TTL)</div>
+                </div>
+              </label>
+              <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 transition hover:border-indigo-500/50">
+                <input type="radio" name="rule" value="15m" class="mt-1 accent-indigo-500" />
+                <div>
+                  <div class="text-sm font-medium text-white">Valid for 15 minutes</div>
+                  <div class="text-xs text-slate-400">Readable multiple times until timer expires</div>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <!-- Optional Custom Passphrase -->
+          <div class="space-y-2.5 rounded-xl border border-slate-800/90 bg-slate-900/40 p-3.5">
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <div class="text-sm font-medium text-slate-200">Use custom passphrase (optional)</div>
+                <div class="text-xs text-slate-400">
+                  Off: generates an 8-char code (<span class="font-mono text-slate-300">XXXX-XXXX</span>) you can type directly. On: requires your passphrase too.
+                </div>
+              </div>
+              <input id="usePassphraseToggle" type="checkbox" class="h-4 w-4 accent-indigo-500" />
+            </div>
+            <div id="passphraseInputWrap" class="hidden pt-1">
+              <input
+                id="sendPassphrase"
+                type="password"
+                minlength="4"
+                maxlength="128"
+                autocomplete="new-password"
+                placeholder="Enter a secret passphrase (min 4 characters)"
+                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div id="sendError" class="hidden rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-sm text-rose-200"></div>
+
+          <button
+            id="createBtn"
+            type="submit"
+            class="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Encrypt &amp; Generate Share Code
+          </button>
+        </form>
+
+        <!-- Created Result -->
+        <div id="sendResult" class="hidden space-y-5 rounded-xl border border-indigo-500/30 bg-slate-950/70 p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span class="text-xs uppercase tracking-wider text-slate-400">Access Code</span>
+              <div class="mt-0.5 flex items-center gap-2.5">
+                <span id="generatedCode" class="font-mono text-3xl font-bold tracking-widest text-indigo-300">----</span>
+                <button
+                  id="copyCodeBtn"
+                  type="button"
+                  class="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                >
+                  Copy Code
+                </button>
+              </div>
+            </div>
+            <span id="ruleBadge" class="rounded-full bg-indigo-500/15 px-3 py-1 text-xs font-medium text-indigo-300 ring-1 ring-indigo-500/30"></span>
+          </div>
+
+          <p id="keyHintText" class="text-xs text-emerald-300/90"></p>
+
+          <div id="qrWrapper" class="flex flex-col items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+            <div id="qrBox" class="rounded-lg bg-white p-2.5"></div>
+            <p class="text-center text-xs text-slate-400">
+              Or scan with your phone camera to open automatically
+            </p>
+          </div>
+
+          <div class="space-y-2">
+            <label class="block text-xs font-medium text-slate-400">Direct Share Link (optional)</label>
+            <div class="flex gap-2">
+              <input
+                id="shareUrlOutput"
+                type="text"
+                readonly
+                class="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 font-mono text-xs text-slate-300 focus:outline-none"
+              />
+              <button
+                id="copyUrlBtn"
+                type="button"
+                class="shrink-0 rounded-lg bg-slate-800 px-3 py-2 text-xs font-medium text-white ring-1 ring-slate-700 hover:bg-slate-700"
+              >
+                Copy Link
+              </button>
+            </div>
+          </div>
+
+          <button
+            id="createAnotherBtn"
+            type="button"
+            class="w-full rounded-xl border border-slate-700 bg-slate-900 py-2.5 text-sm font-medium text-slate-200 hover:bg-slate-800"
+          >
+            Create Another Share
+          </button>
+        </div>
+      </section>
+
+      <!-- RECEIVE VIEW -->
+      <section id="receiveSection" class="hidden space-y-5">
+        <form id="receiveForm" class="space-y-4">
+          <div>
+            <label for="receiveCode" class="mb-1.5 block text-sm font-medium text-slate-200">
+              Access Code
+            </label>
+            <input
+              id="receiveCode"
+              type="text"
+              maxlength="12"
+              required
+              placeholder="K7M9-P2X4 or K7M9"
+              class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-4 py-3 text-center font-mono text-xl uppercase tracking-[0.2em] text-white placeholder-slate-600 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+            />
+            <p class="mt-1.5 text-center text-xs text-slate-400">
+              Type the code shown on the sender device—no link copying needed.
+            </p>
+          </div>
+
+          <div id="keyDetectedBanner" class="hidden rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200">
+            Share code loaded from link. Click below to unlock.
+          </div>
+
+          <!-- Passphrase box appears automatically when unlocking a passphrase-protected share -->
+          <div id="receivePassphraseWrap" class="hidden space-y-1.5">
+            <label for="receivePassphrase" class="block text-sm font-medium text-slate-200">
+              Custom Passphrase Required
+            </label>
+            <input
+              id="receivePassphrase"
+              type="password"
+              autocomplete="off"
+              placeholder="Enter the sender's passphrase"
+              class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+
+          <div id="receiveError" class="hidden rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-sm text-rose-200"></div>
+
+          <button
+            id="revealBtn"
+            type="submit"
+            class="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Unlock &amp; Reveal Note
+          </button>
+        </form>
+
+        <!-- Revealed Content -->
+        <div id="receiveResult" class="hidden space-y-4 rounded-xl border border-slate-700 bg-slate-950/80 p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span id="revealStatusBadge" class="rounded-full px-3 py-1 text-xs font-medium"></span>
+            <span id="revealExpiryText" class="text-xs text-slate-400"></span>
+          </div>
+
+          <pre
+            id="revealedText"
+            class="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-slate-800 bg-slate-900 p-3.5 font-mono text-sm text-slate-100"
+          ></pre>
+
+          <div class="flex flex-wrap gap-2.5">
+            <button
+              id="copyRevealedBtn"
+              type="button"
+              class="flex-1 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-500"
+            >
+              Copy Content
+            </button>
+            <a
+              id="openLinkBtn"
+              href="#"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="hidden rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-medium text-slate-100 hover:bg-slate-700"
+            >
+              Open Link
+            </a>
+            <button
+              id="resetReceiveBtn"
+              type="button"
+              class="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="mt-6 text-center text-xs text-slate-500">
+      In split-code mode (<span class="font-mono">XXXX-XXXX</span>), only the first 4 characters go to the server; the last 4 derive your AES-256-GCM key locally.
+    </footer>
+  </div>
+
+  <script>
+    (() => {
+      const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+      const PBKDF2_ITERATIONS = 150000;
+      const encoder = new TextEncoder();
+      const decoder = new TextDecoder();
+
+      let pendingEncryptedRecord = null;
+      let pendingLookupCode = null;
+
+      // DOM elements
+      const cryptoWarning = document.getElementById('cryptoWarning');
+      const tabSend = document.getElementById('tabSend');
+      const tabReceive = document.getElementById('tabReceive');
+      const sendSection = document.getElementById('sendSection');
+      const receiveSection = document.getElementById('receiveSection');
+
+      const sendForm = document.getElementById('sendForm');
+      const secretInput = document.getElementById('secretInput');
+      const charCounter = document.getElementById('charCounter');
+      const usePassphraseToggle = document.getElementById('usePassphraseToggle');
+      const passphraseInputWrap = document.getElementById('passphraseInputWrap');
+      const sendPassphrase = document.getElementById('sendPassphrase');
+      const sendError = document.getElementById('sendError');
+      const createBtn = document.getElementById('createBtn');
+      const sendResult = document.getElementById('sendResult');
+      const generatedCode = document.getElementById('generatedCode');
+      const copyCodeBtn = document.getElementById('copyCodeBtn');
+      const ruleBadge = document.getElementById('ruleBadge');
+      const qrWrapper = document.getElementById('qrWrapper');
+      const qrBox = document.getElementById('qrBox');
+      const shareUrlOutput = document.getElementById('shareUrlOutput');
+      const copyUrlBtn = document.getElementById('copyUrlBtn');
+      const keyHintText = document.getElementById('keyHintText');
+      const createAnotherBtn = document.getElementById('createAnotherBtn');
+
+      const receiveForm = document.getElementById('receiveForm');
+      const receiveCode = document.getElementById('receiveCode');
+      const keyDetectedBanner = document.getElementById('keyDetectedBanner');
+      const receivePassphraseWrap = document.getElementById('receivePassphraseWrap');
+      const receivePassphrase = document.getElementById('receivePassphrase');
+      const receiveError = document.getElementById('receiveError');
+      const revealBtn = document.getElementById('revealBtn');
+      const receiveResult = document.getElementById('receiveResult');
+      const revealStatusBadge = document.getElementById('revealStatusBadge');
+      const revealExpiryText = document.getElementById('revealExpiryText');
+      const revealedText = document.getElementById('revealedText');
+      const copyRevealedBtn = document.getElementById('copyRevealedBtn');
+      const openLinkBtn = document.getElementById('openLinkBtn');
+      const resetReceiveBtn = document.getElementById('resetReceiveBtn');
+
+      function hasWebCrypto() {
+        return Boolean(window.crypto && window.crypto.subtle);
+      }
+
+      if (!hasWebCrypto()) {
+        cryptoWarning.classList.remove('hidden');
+      }
+
+      function generateClientSecret(length = 4) {
+        // Rejection sampling prevents modulo bias across the 32-char alphabet.
+        const maxValid = Math.floor(256 / CODE_ALPHABET.length) * CODE_ALPHABET.length;
+        let out = '';
+        const buf = new Uint8Array(1);
+        while (out.length < length) {
+          crypto.getRandomValues(buf);
+          if (buf[0] < maxValid) {
+            out += CODE_ALPHABET[buf[0] % CODE_ALPHABET.length];
+          }
+        }
+        return out;
+      }
+
+      function toBase64Url(bytes) {
+        let binary = '';
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+        }
+        return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      }
+
+      function fromBase64Url(str) {
+        const normalized = str.replace(/-/g, '+').replace(/_/g, '/');
+        const padding = '='.repeat((4 - (normalized.length % 4)) % 4);
+        const binary = atob(normalized + padding);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        return bytes;
+      }
+
+      async function deriveAesKey(secret, saltBytes) {
+        const baseKey = await crypto.subtle.importKey(
+          'raw',
+          encoder.encode(secret),
+          'PBKDF2',
+          false,
+          ['deriveKey']
+        );
+        return crypto.subtle.deriveKey(
+          {
+            name: 'PBKDF2',
+            salt: saltBytes,
+            iterations: PBKDF2_ITERATIONS,
+            hash: 'SHA-256'
+          },
+          baseKey,
+          { name: 'AES-GCM', length: 256 },
+          false,
+          ['encrypt', 'decrypt']
+        );
+      }
+
+      async function encryptPayload(plaintext, passphrase) {
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        const authMode = passphrase ? 'passphrase' : 'split_code';
+        const clientSecret = passphrase ? null : generateClientSecret(4);
+        const keyMaterial = passphrase || clientSecret;
+
+        const cryptoKey = await deriveAesKey(keyMaterial, salt);
+        const encrypted = await crypto.subtle.encrypt(
+          { name: 'AES-GCM', iv },
+          cryptoKey,
+          encoder.encode(plaintext)
+        );
+
+        return {
+          ciphertext: toBase64Url(new Uint8Array(encrypted)),
+          iv: toBase64Url(iv),
+          salt: toBase64Url(salt),
+          auth_mode: authMode,
+          clientSecret
+        };
+      }
+
+      async function decryptRecord(record, clientSecret, passphrase) {
+        const secret = record.auth_mode === 'passphrase' ? passphrase : clientSecret;
+        if (!secret) {
+          throw new Error('Missing decryption secret.');
+        }
+        const cryptoKey = await deriveAesKey(secret, fromBase64Url(record.salt));
+        try {
+          const decrypted = await crypto.subtle.decrypt(
+            { name: 'AES-GCM', iv: fromBase64Url(record.iv) },
+            cryptoKey,
+            fromBase64Url(record.ciphertext)
+          );
+          return decoder.decode(decrypted);
+        } catch {
+          throw new Error(
+            record.auth_mode === 'passphrase'
+              ? 'Incorrect passphrase — please check and try again.'
+              : 'Invalid access code — check the last 4 characters and try again.'
+          );
+        }
+      }
+
+      function parseAccessCode(rawValue) {
+        const cleaned = rawValue.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (cleaned.length === 8) {
+          return { lookupCode: cleaned.slice(0, 4), clientSecret: cleaned.slice(4, 8) };
+        }
+        if (cleaned.length === 4) {
+          return { lookupCode: cleaned, clientSecret: '' };
+        }
+        return null;
+      }
+
+      function setActiveTab(tab) {
+        const isSend = tab === 'send';
+        sendSection.classList.toggle('hidden', !isSend);
+        receiveSection.classList.toggle('hidden', isSend);
+
+        tabSend.className = isSend
+          ? 'rounded-lg bg-indigo-600 py-2.5 text-sm font-medium text-white shadow transition'
+          : 'rounded-lg py-2.5 text-sm font-medium text-slate-400 hover:text-slate-200 transition';
+        tabReceive.className = !isSend
+          ? 'rounded-lg bg-indigo-600 py-2.5 text-sm font-medium text-white shadow transition'
+          : 'rounded-lg py-2.5 text-sm font-medium text-slate-400 hover:text-slate-200 transition';
+      }
+
+      function showError(el, msg) {
+        el.textContent = msg;
+        el.classList.remove('hidden');
+      }
+
+      function hideError(el) {
+        el.textContent = '';
+        el.classList.add('hidden');
+      }
+
+      function renderQrCode(url) {
+        if (typeof window.qrcode !== 'function') {
+          qrWrapper.classList.add('hidden');
+          return;
+        }
+        const qr = window.qrcode(0, 'M');
+        qr.addData(url);
+        qr.make();
+        qrBox.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+        const svg = qrBox.querySelector('svg');
+        if (svg) {
+          svg.setAttribute('width', '168');
+          svg.setAttribute('height', '168');
+        }
+        qrWrapper.classList.remove('hidden');
+      }
+
+      function extractHttpUrl(text) {
+        const trimmed = text.trim();
+        if (/\s/.test(trimmed)) return null;
+        try {
+          const parsed = new URL(trimmed);
+          if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            return parsed.href;
+          }
+        } catch {
+          return null;
+        }
+        return null;
+      }
+
+      async function copyWithFeedback(button, value) {
+        const original = button.textContent;
+        try {
+          await navigator.clipboard.writeText(value);
+          button.textContent = 'Copied!';
+          setTimeout(() => {
+            button.textContent = original;
+          }, 1500);
+        } catch {
+          button.textContent = 'Copy failed';
+          setTimeout(() => {
+            button.textContent = original;
+          }, 1500);
+        }
+      }
+
+      tabSend.addEventListener('click', () => setActiveTab('send'));
+      tabReceive.addEventListener('click', () => setActiveTab('receive'));
+
+      secretInput.addEventListener('input', () => {
+        charCounter.textContent = `${secretInput.value.length.toLocaleString()} / 32,000 chars`;
+      });
+
+      usePassphraseToggle.addEventListener('change', () => {
+        const enabled = usePassphraseToggle.checked;
+        passphraseInputWrap.classList.toggle('hidden', !enabled);
+        sendPassphrase.required = enabled;
+        if (!enabled) {
+          sendPassphrase.value = '';
+        }
+      });
+
+      sendForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        hideError(sendError);
+
+        if (!hasWebCrypto()) {
+          showError(sendError, 'Web Crypto is unavailable in this insecure HTTP context.');
+          return;
+        }
+
+        const plaintext = secretInput.value;
+        if (!plaintext.trim()) {
+          showError(sendError, 'Please enter some text or a URL to share.');
+          return;
+        }
+
+        const usePassphrase = usePassphraseToggle.checked;
+        const passphrase = usePassphrase ? sendPassphrase.value : '';
+        if (usePassphrase && passphrase.length < 4) {
+          showError(sendError, 'Passphrase must be at least 4 characters.');
+          return;
+        }
+
+        const rule = document.querySelector('input[name="rule"]:checked').value;
+        const burnAfterRead = rule === 'burn';
+
+        createBtn.disabled = true;
+        createBtn.textContent = 'Encrypting & Uploading...';
+
+        try {
+          const encrypted = await encryptPayload(plaintext, passphrase);
+          const response = await fetch('/api/shares', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              ciphertext: encrypted.ciphertext,
+              iv: encrypted.iv,
+              salt: encrypted.salt,
+              auth_mode: encrypted.auth_mode,
+              burn_after_read: burnAfterRead,
+              ttl_minutes: 15
+            })
+          });
+
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            throw new Error(data.detail || `Server error (${response.status})`);
+          }
+
+          const displayCode = encrypted.clientSecret
+            ? `${data.code}-${encrypted.clientSecret}`
+            : data.code;
+          const baseShareUrl = `${window.location.origin}/?code=${encodeURIComponent(data.code)}`;
+          const fullUrl = encrypted.clientSecret
+            ? `${baseShareUrl}#k=${encrypted.clientSecret}`
+            : baseShareUrl;
+
+          generatedCode.textContent = displayCode;
+          ruleBadge.textContent = data.burn_after_read
+            ? 'Burn after reading · 15m max'
+            : 'Expires in 15 minutes';
+          shareUrlOutput.value = fullUrl;
+          keyHintText.textContent = encrypted.clientSecret
+            ? `Type ${displayCode} on your other device (no link copying needed). Only "${data.code}" was sent to the server.`
+            : `Enter code ${displayCode} and your custom passphrase on the receiving device.`;
+
+          renderQrCode(fullUrl);
+          sendForm.classList.add('hidden');
+          sendResult.classList.remove('hidden');
+        } catch (err) {
+          showError(sendError, err.message || 'Failed to create share.');
+        } finally {
+          createBtn.disabled = false;
+          createBtn.textContent = 'Encrypt & Generate Share Code';
+        }
+      });
+
+      copyCodeBtn.addEventListener('click', () =>
+        copyWithFeedback(copyCodeBtn, generatedCode.textContent)
+      );
+      copyUrlBtn.addEventListener('click', () =>
+        copyWithFeedback(copyUrlBtn, shareUrlOutput.value)
+      );
+
+      createAnotherBtn.addEventListener('click', () => {
+        sendForm.reset();
+        charCounter.textContent = '0 / 32,000 chars';
+        passphraseInputWrap.classList.add('hidden');
+        sendPassphrase.required = false;
+        sendResult.classList.add('hidden');
+        sendForm.classList.remove('hidden');
+        hideError(sendError);
+      });
+
+      receiveForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        hideError(receiveError);
+
+        if (!hasWebCrypto()) {
+          showError(receiveError, 'Web Crypto is unavailable in this insecure HTTP context.');
+          return;
+        }
+
+        const parsed = parseAccessCode(receiveCode.value);
+        if (!parsed) {
+          showError(
+            receiveError,
+            'Enter the 8-character code (e.g. K7M9-P2X4) or 4-character passphrase code.'
+          );
+          return;
+        }
+
+        revealBtn.disabled = true;
+        revealBtn.textContent = 'Unlocking...';
+
+        try {
+          let record =
+            pendingLookupCode === parsed.lookupCode ? pendingEncryptedRecord : null;
+
+          if (!record) {
+            const response = await fetch(
+              `/api/shares/${encodeURIComponent(parsed.lookupCode)}/reveal`,
+              { method: 'POST' }
+            );
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+              throw new Error(data.detail || `Unable to retrieve share (${response.status})`);
+            }
+            record = data;
+            // Cache ciphertext locally so typos in passphrase or secret half can be corrected.
+            pendingEncryptedRecord = record;
+            pendingLookupCode = parsed.lookupCode;
+          }
+
+          if (record.auth_mode === 'split_code' && !parsed.clientSecret) {
+            throw new Error(
+              `Enter the full 8-character code (e.g. ${parsed.lookupCode}-XXXX) to decrypt this note.`
+            );
+          }
+
+          if (record.auth_mode === 'passphrase' && !receivePassphrase.value) {
+            receivePassphraseWrap.classList.remove('hidden');
+            receivePassphrase.focus();
+            revealBtn.textContent = 'Decrypt with Passphrase';
+            showError(receiveError, 'This share is protected by a custom passphrase. Enter it above.');
+            return;
+          }
+
+          const plaintext = await decryptRecord(
+            record,
+            parsed.clientSecret,
+            receivePassphrase.value
+          );
+
+          pendingEncryptedRecord = null;
+          pendingLookupCode = null;
+          revealedText.textContent = plaintext;
+
+          const detectedUrl = extractHttpUrl(plaintext);
+          if (detectedUrl) {
+            openLinkBtn.href = detectedUrl;
+            openLinkBtn.classList.remove('hidden');
+          } else {
+            openLinkBtn.classList.add('hidden');
+            openLinkBtn.href = '#';
+          }
+
+          if (record.burned) {
+            revealStatusBadge.textContent = 'Burned from server';
+            revealStatusBadge.className =
+              'rounded-full bg-rose-500/15 px-3 py-1 text-xs font-medium text-rose-300 ring-1 ring-rose-500/30';
+            revealExpiryText.textContent = 'Deleted permanently after this read';
+          } else {
+            revealStatusBadge.textContent = 'Active · 15-min share';
+            revealStatusBadge.className =
+              'rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/30';
+            const expires = new Date(record.expires_at);
+            revealExpiryText.textContent = `Expires at ${expires.toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit'
+            })}`;
+          }
+
+          receiveForm.classList.add('hidden');
+          receiveResult.classList.remove('hidden');
+        } catch (err) {
+          showError(receiveError, err.message || 'Unable to decrypt share.');
+        } finally {
+          revealBtn.disabled = false;
+          if (revealBtn.textContent === 'Unlocking...') {
+            revealBtn.textContent = 'Unlock & Reveal Note';
+          }
+        }
+      });
+
+      copyRevealedBtn.addEventListener('click', () =>
+        copyWithFeedback(copyRevealedBtn, revealedText.textContent)
+      );
+
+      resetReceiveBtn.addEventListener('click', () => {
+        receiveForm.reset();
+        revealedText.textContent = '';
+        pendingEncryptedRecord = null;
+        pendingLookupCode = null;
+        keyDetectedBanner.classList.add('hidden');
+        receivePassphraseWrap.classList.add('hidden');
+        revealBtn.textContent = 'Unlock & Reveal Note';
+        receiveResult.classList.add('hidden');
+        receiveForm.classList.remove('hidden');
+        hideError(receiveError);
+      });
+
+      // Hydrate Receive tab if opened via ?code=K7M9#k=P2X4 or ?code=K7M9
+      function hydrateFromLocation() {
+        const params = new URLSearchParams(window.location.search);
+        const codeParam = params.get('code');
+        const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+        const keyParam = hashParams.get('k');
+
+        if (codeParam) {
+          const cleanCode = codeParam.trim().toUpperCase();
+          receiveCode.value = keyParam
+            ? `${cleanCode}-${keyParam.trim().toUpperCase()}`
+            : cleanCode;
+          if (keyParam) {
+            keyDetectedBanner.classList.remove('hidden');
+          }
+          setActiveTab('receive');
+        } else {
+          setActiveTab('send');
+        }
+
+        if (keyParam && window.history && window.history.replaceState) {
+          const cleanUrl = `${window.location.pathname}${window.location.search}`;
+          window.history.replaceState(null, '', cleanUrl);
+        }
+      }
+
+      hydrateFromLocation();
+    })();
+  </script>
+</body>
+</html>
